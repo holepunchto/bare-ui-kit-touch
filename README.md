@@ -11,10 +11,10 @@ npm i -D bare-ui-kit-touch
 ## Usage
 
 ```js
-const { Scene, Window, ViewController } = require('bare-ui-kit')
+const { Application, Window, ViewController } = require('bare-ui-kit')
 const Touch = require('bare-ui-kit-touch')
 
-const window = new Window({ scene: Scene.connected[0] })
+const window = new Window(Application.sharedApplication.connectedScenes[0])
 
 window.rootViewController = new ViewController()
 window.makeKeyAndVisible()

@@ -1,10 +1,40 @@
 const { test } = require('bare-tap')
-const { afterAnimationFrame } = require('bare-animation-frame')
-const { Scene, Switch, View, ViewController, Window } = require('bare-ui-kit')
+const DisplayLink = require('bare-core-animation/display-link')
+const RunLoop = require('bare-foundation/run-loop')
+const { Application, Switch, View, ViewController, Window } = require('bare-ui-kit')
 const Touch = require('.')
 
+// A display link is only reached weakly, so one that is still ticking is kept
+// here.
+const links = new Set()
+
+// The frame after the next one only starts once the next one, which has every
+// change made before the call, has been laid out and drawn. A display link
+// ticks before the changes made since the last tick are committed, so they are
+// part of the frame that follows.
+function afterAnimationFrame() {
+  const link = DisplayLink.displayLinkWithTarget()
+
+  let frames = 2
+
+  links.add(link)
+
+  return new Promise((resolve) => {
+    link.on('tick', () => {
+      if (--frames > 0) return
+
+      links.delete(link)
+      link.invalidate()
+
+      resolve()
+    })
+
+    link.addToRunLoop(RunLoop.mainRunLoop, RunLoop.Mode.Common)
+  })
+}
+
 function open(t) {
-  const window = new Window({ scene: Scene.connected[0] })
+  const window = new Window(Application.sharedApplication.connectedScenes[0])
   const controller = new ViewController()
 
   window.rootViewController = controller
@@ -21,7 +51,11 @@ function record(view) {
   const events = []
 
   for (const name of ['touchesBegan', 'touchesMoved', 'touchesEnded', 'touchesCancelled']) {
-    view.on(name, ({ x, y }) => events.push([name, x, y]))
+    view.on(name, ([touch]) => {
+      const { x, y } = touch.locationInView(view)
+
+      events.push([name, x, y])
+    })
   }
 
   return events
@@ -29,7 +63,7 @@ function record(view) {
 
 test('delivers a touch to the view under it', async (t) => {
   const { window, root } = open(t)
-  const view = new View({ x: 20, y: 100, width: 100, height: 100 })
+  const view = new View(20, 100, 100, 100)
 
   root.addSubview(view)
 
@@ -53,8 +87,8 @@ test('delivers a touch to the view under it', async (t) => {
 
 test('delivers a touch to the view on top', async (t) => {
   const { window, root } = open(t)
-  const below = new View({ x: 0, y: 100, width: 200, height: 200 })
-  const above = new View({ x: 50, y: 150, width: 100, height: 100 })
+  const below = new View(0, 100, 200, 200)
+  const above = new View(50, 150, 100, 100)
 
   root.addSubview(below)
   root.addSubview(above)
@@ -79,7 +113,7 @@ test('delivers a touch to the view on top', async (t) => {
 
 test('cancels a touch', async (t) => {
   const { window, root } = open(t)
-  const view = new View({ x: 0, y: 100, width: 100, height: 100 })
+  const view = new View(0, 100, 100, 100)
 
   root.addSubview(view)
 
@@ -97,13 +131,13 @@ test('cancels a touch', async (t) => {
 
 test('toggles a switch', async (t) => {
   const { window, root } = open(t)
-  const toggle = new Switch({ x: 20, y: 100 })
+  const toggle = new Switch(20, 100, 0, 0)
 
   root.addSubview(toggle)
 
   await afterAnimationFrame()
 
-  const changed = new Promise((resolve) => toggle.once('valueChanged', resolve))
+  const changed = new Promise((resolve) => toggle.once('change', resolve))
 
   const { width, height } = toggle.frame
 
